@@ -89,10 +89,14 @@ final class DbSessionHandler implements \SessionHandlerInterface, \SessionUpdate
         return max(60, (int) ini_get('session.gc_maxlifetime') ?: 1440);
     }
 
-    /** Remove expired sessions (scheduled task). */
+    /**
+     * Remove expired sessions (scheduled task). Kept as long as the longest session may last:
+     * a device where the user stays signed in must survive a night without use (Auth checks
+     * each session's own limits).
+     */
     public static function purge(?int $maxLifetime = null): int
     {
-        $max = $maxLifetime ?? (max(60, (int) Settings::get('security.session_absolute', 720)) * 60);
+        $max = max(60, $maxLifetime ?? Auth::longest());
         return Database::run('DELETE FROM php_sessions WHERE updated_at < :t', ['t' => time() - $max])->rowCount();
     }
 }

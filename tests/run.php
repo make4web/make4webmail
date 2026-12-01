@@ -3519,6 +3519,15 @@ test('sessions: stored hashed, read back, refreshed sparingly, expired and purge
     eq([$h->validateId($id), $h->read($id)], [false, ''], 'expired');
     ok(M4W\Core\DbSessionHandler::purge(M4W\Core\DbSessionHandler::lifetime()) >= 1);
     eq((int) DB::value('SELECT COUNT(*) FROM php_sessions WHERE id = :i', ['i' => hash('sha256', $id)]), 0, 'purged');
+    // The scheduled clean-up keeps a "stay signed in" device through a night without use.
+    Settings::setMany(['security.session_absolute' => 720, 'security.trusted_enabled' => 1, 'security.trusted_days' => 30]);
+    $h->write($id, $data);
+    DB::run('UPDATE php_sessions SET updated_at = :t WHERE id = :i', ['t' => time() - 14 * 3600, 'i' => hash('sha256', $id)]);
+    M4W\Core\DbSessionHandler::purge();
+    eq((int) DB::value('SELECT COUNT(*) FROM php_sessions WHERE id = :i', ['i' => hash('sha256', $id)]), 1, 'kept after 14 h idle (trusted devices last 30 days)');
+    DB::run('UPDATE php_sessions SET updated_at = :t WHERE id = :i', ['t' => time() - 31 * 86400, 'i' => hash('sha256', $id)]);
+    M4W\Core\DbSessionHandler::purge();
+    eq((int) DB::value('SELECT COUNT(*) FROM php_sessions WHERE id = :i', ['i' => hash('sha256', $id)]), 0, 'purged after the longest session');
     $h->write($id, 'x|i:1;');
     $h->destroy($id);
     eq([$h->validateId($id), $h->read($id)], [false, ''], 'destroyed at logout');
